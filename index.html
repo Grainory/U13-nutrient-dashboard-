@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Utopia 13 | ระบบติดตาม biomarkers ลูกเรือ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">U13</span><span>ระบบสุขภาพภารกิจอวกาศ</span></div>
+      <section class="toolbar topbar-controls" aria-label="ตัวควบคุมการจำลอง">
+        <div class="clock-block"><span class="muted-label">เวลาจำลอง</span><strong id="sim-time">กำลังโหลด…</strong></div>
+        <div class="toolbar-actions">
+          <span id="sample-count" class="sample-count">สร้างบันทึกแล้ว 0 รายการ</span>
+          <button id="generate-btn" class="primary-button" type="button" disabled>สร้างบันทึกถัดไป · 12 ชั่วโมง <span aria-hidden="true">↗</span></button>
+          <button id="reset-btn" class="secondary-button" type="button" disabled>เริ่มใหม่</button>
+        </div>
+      </section>
+    </header>
+
+    <section class="intro">
+      <p class="eyebrow">UTOPIA PLANITIA · เฝ้าติดตามสรีรวิทยาลูกเรือ</p>
+      <h1>ติดตาม Biomarkers</h1>
+      <p class="subhead">ติดตาม Glucose, Lactate, Sodium, Potassium, Chloride, pH และ Osmolality พร้อมสร้างบันทึกรอบละ 12 ชั่วโมง</p>
+    </section>
+
+    <div id="error-banner" class="error-banner" hidden></div>
+
+    <section class="notice-row">
+      <div class="notice"><span class="notice-dot measured"></span><span><strong>อ้างอิงจากคดี</strong> · ใช้ค่า Potassium จาก CSV เมื่อมี</span></div>
+      <div class="notice"><span class="notice-dot simulated"></span><span><strong>ข้อมูลทดสอบ</strong> · Biomarkers อื่นและ Osmolality เป็นค่าจำลอง</span></div>
+      <div class="notice warning"><strong>เพื่อทดสอบหน้าจอเท่านั้น</strong> · ช่วงแสดงผลอ้างอิงไม่ใช่การวินิจฉัย</div>
+    </section>
+    <div class="range-legend" aria-label="คำอธิบายสี biomarkers">
+      <strong>สีแถบ:</strong>
+      <span class="legend-item"><i class="legend-dot normal"></i> อยู่ในช่วงปกติ</span>
+      <span class="legend-item"><i class="legend-dot warning"></i> ต่ำ/สูงกว่าช่วงปกติ</span>
+      <span class="legend-item"><i class="legend-dot critical"></i> ต่ำ/สูงกว่าขอบวิกฤต</span>
+      <span class="legend-item"><i class="normal-band-key"></i> แถบเขียวอ่อนพร้อมขอบ = พื้นที่ปกติ</span>
+      <span class="legend-item">ความยาวแสดงตำแหน่งค่า สีแสดงสถานะ</span>
+      <span class="legend-item">Osmolality เป็นค่าจำลอง ไม่ใช่ผลตรวจจากตัวอย่างเลือด</span>
+    </div>
+
+    <section class="section-heading">
+      <div><p class="eyebrow">บันทึกลูกเรือ</p><h2>ข้อมูลรายบุคคล</h2></div>
+    </section>
+    <section id="crew-grid" class="crew-grid" aria-live="polite"></section>
+
+    <section class="panel log-panel">
+      <div class="section-heading compact"><div><p class="eyebrow">ผลจำลองล่าสุด</p><h2>บันทึกที่สร้างขึ้น</h2></div><span class="muted-label">รายการใหม่อยู่ด้านบน · รอบละ 12 ชั่วโมง</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>เวลาภารกิจ</th><th>ลูกเรือ</th><th>Glucose (อดอาหาร)</th><th>Lactate</th><th>Sodium / Potassium</th><th>Chloride</th><th>pH</th><th>Osmolality</th><th>ประเภทข้อมูล</th></tr></thead>
+          <tbody id="log-table"><tr><td colspan="9" class="empty-cell">กดสร้างบันทึกเพื่อเริ่มการจำลอง</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>ช่วงอ้างอิงอาจแตกต่างตามห้องปฏิบัติการ ชนิดตัวอย่าง และเงื่อนไขการเก็บตัวอย่าง</footer>
+  </main>
+</body>
+</html>
