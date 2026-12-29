@@ -24,12 +24,32 @@ const SIMULATED_START = {
   WIN: { glucose: 58, lactate: 4.6, sodium: 150, potassium: 2.9, chloride: 112, ph: 7.28, osmolality: 307 },
   THANYAWALEE: { glucose: 128, lactate: 2.1, sodium: 137, potassium: 4.4, chloride: 102, ph: 7.38, osmolality: 291 },
 };
+const FALLBACK_FOLLOW_UPS = {
+  normal: [
+    "ติดตามตามรอบปกติและทวนเซนเซอร์เมื่อมีความผิดปกติ",
+    "ค่าทั้งหมดยังนิ่งดี คงรอบการตรวจทุก 12 ชั่วโมงตามแผน",
+  ],
+  warning: [
+    "ตรวจค่าที่ผิดช่วงและเซนเซอร์ซ้ำตามรอบ ทบทวนแนวโน้มกับผู้ควบคุมก่อนปรับแผนอาหาร",
+    "เฝ้าระวังแนวโน้มในรอบ 12 ชั่วโมงถัดไป และประเมินร่วมกับอาการของลูกเรือ",
+  ],
+  critical: [
+    "แจ้งผู้ควบคุมการแพทย์และตรวจยืนยันตามโปรโตคอลทันทีเมื่อพบค่าขอบวิกฤต",
+    "พบค่าเกินขอบวิกฤต ให้ทวนผลตรวจด่วนและประเมินอาการลูกเรือทันที",
+  ],
+};
 const $ = (id) => document.getElementById(id);
 
 let sourceRows = [];
+let knowledgePool = null;
 let people = {};
 let simulationDay = START_DAY;
 let generatedLogs = [];
+const lastSuggestionByCrew = {};
+
+function pickRandom(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 function markerStatus(marker, value) {
   if (!Number.isFinite(value)) return { band: "missing", label: "ไม่มีข้อมูล" };
@@ -120,10 +140,10 @@ function renderCrew() {
   grid.innerHTML = CREW_ORDER.map((code) => {
     const person = people[code];
     const badge = person.missingSource
-        ? '<span class="status-pill sim">ไม่มีข้อมูลตั้งต้น</span>'
-        : person.logs.length
-          ? '<span class="status-pill sim">บันทึกจำลอง</span>'
-          : '<span class="status-pill">Potassium จากคดี</span>';
+      ? '<span class="status-pill sim">ไม่มีข้อมูลตั้งต้น</span>'
+      : person.logs.length
+        ? '<span class="status-pill sim">บันทึกจำลอง</span>'
+        : '<span class="status-pill">Potassium จากคดี</span>';
     const metrics = [
       ["Glucose · fasting", `${fmt(person.biomarkers.glucose, 0)} <small class="metric-unit">mg/dL</small>`],
       ["Lactate", `${fmt(person.biomarkers.lactate, 1)} <small class="metric-unit">mmol/L</small>`],
@@ -164,32 +184,107 @@ function renderCrew() {
   grid.querySelectorAll("[data-ai-code]").forEach((button) => button.addEventListener("click", () => requestSuggestion(button.dataset.aiCode)));
 }
 
+function getPoolOptions(info, arrayKey, briefKey, fullKey) {
+  if (Array.isArray(info[arrayKey]) && info[arrayKey].length) {
+    return info[arrayKey].filter(Boolean);
+  }
+  return [info[briefKey], info[fullKey]].filter(Boolean);
+}
+
+function buildLocalSuggestion(person) {
+  const markers = knowledgePool?.markers ?? {};
+  const followUpPools = knowledgePool?.follow_ups ?? FALLBACK_FOLLOW_UPS;
+  const abnormal = BIOMARKERS.map((marker) => {
+    const value = person.biomarkers[marker.key];
+    const status = markerStatus(marker, value);
+    const [low, high] = marker.normal;
+    const width = Math.max(high - low, 1e-9);
+    let score = status.band === "critical" ? 1000 : 0;
+    if (Number.isFinite(value)) {
+      score += value < low ? (low - value) / width : value > high ? (value - high) / width : 0;
+    }
+    return { marker, value, status, score };
+  }).filter((item) => item.status.band === "warning" || item.status.band === "critical");
+
+  if (!abnormal.length) {
+    const normalPool = followUpPools.normal?.length ? followUpPools.normal : FALLBACK_FOLLOW_UPS.normal;
+    return `ทุกค่าอยู่ในช่วงปกติ:\nไม่มีค่าผิดช่วงที่ต้องเน้น\n\nติดตาม:\n${pickRandom(normalPool)}`;
+  }
+
+  abnormal.sort((a, b) => b.score - a.score);
+  const result = [];
+
+  for (const { marker, value, status } of abnormal.slice(0, 3)) {
+    const info = markers[marker.key] ?? {};
+    const name = info.thai_name || marker.thai;
+    const isHigh = value > marker.normal[1];
+    const direction = isHigh ? "สูง" : "ต่ำ";
+    const effectOptions = isHigh
+      ? getPoolOptions(info, "high_effects", "brief_high_effect", "high_effect")
+      : getPoolOptions(info, "low_effects", "brief_low_effect", "low_effect");
+    const effect = effectOptions.length ? pickRandom(effectOptions) : "ค่านี้ผิดช่วงอ้างอิงและควรประเมินร่วมกับข้อมูลอื่น";
+    const rangeText = `${marker.normal[0]}–${marker.normal[1]}`;
+    const valuePart = marker.unit ? `${fmt(value, marker.digits)} ${marker.unit}` : fmt(value, marker.digits);
+
+    result.push(
+      `${name} ${direction}:\n${valuePart} — ${status.label} (ช่วงอ้างอิง ${rangeText})\nผลที่อาจเกี่ยวข้อง: ${effect}`.trim()
+    );
+  }
+
+  const omitted = abnormal.length - Math.min(abnormal.length, 3);
+  if (omitted > 0) {
+    result.push(`มีค่าผิดช่วงอื่นอีก ${omitted} รายการ; ดูสถานะทั้งหมดจากแถบ biomarker`);
+  }
+
+  const foodLines = abnormal
+    .map(({ marker, value, status }) => {
+      const info = markers[marker.key] ?? {};
+      const isHigh = value > marker.normal[1];
+      let rank = Number(info.food_priority || 0);
+      if (status.band === "critical" && (marker.key === "potassium" || marker.key === "sodium")) rank += 150;
+      const foodOptions = isHigh
+        ? getPoolOptions(info, "high_foods", "brief_high_food", "high_food")
+        : getPoolOptions(info, "low_foods", "brief_low_food", "low_food");
+      return {
+        rank,
+        name: info.thai_name || marker.thai,
+        direction: isHigh ? "สูง" : "ต่ำ",
+        food: foodOptions.length ? pickRandom(foodOptions) : "",
+      };
+    })
+    .filter((item) => item.rank > 0 && item.food)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, 3)
+    .map((item) => `${item.name} ${item.direction}: ${item.food}`);
+
+  if (foodLines.length) {
+    result.push(`อาหารแนะนำ:\n${foodLines.join("\n")}`);
+  }
+
+  const hasCritical = abnormal.some((item) => item.status.band === "critical");
+  const followPool = hasCritical
+    ? (followUpPools.critical?.length ? followUpPools.critical : FALLBACK_FOLLOW_UPS.critical)
+    : (followUpPools.warning?.length ? followUpPools.warning : FALLBACK_FOLLOW_UPS.warning);
+  result.push(`ติดตาม:\n${pickRandom(followPool)}`);
+
+  return result.join("\n\n");
+}
+
 async function requestSuggestion(code) {
   const person = people[code];
   const button = document.querySelector(`[data-ai-code="${code}"]`);
   const output = $(`ai-copy-${code}`);
   button.disabled = true;
-  output.textContent = "กำลังขอคำแนะนำ…";
+  output.textContent = "กำลังสรุปข้อมูล…";
   try {
-    const response = await fetch("/api/suggestion", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        biomarkers: BIOMARKERS.map((marker) => ({
-          name: marker.label,
-          thai_name: marker.thai,
-          value: person.biomarkers[marker.key],
-          unit: marker.unit,
-          reference_range: marker.normal,
-          status: markerStatus(marker, person.biomarkers[marker.key]).label,
-        })),
-      }),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "ขอคำแนะนำไม่สำเร็จ");
-    renderBiomarkerSuggestion(output, result.suggestion);
+    let suggestion = buildLocalSuggestion(person);
+    for (let attempt = 0; attempt < 4 && suggestion === lastSuggestionByCrew[code]; attempt += 1) {
+      suggestion = buildLocalSuggestion(person);
+    }
+    lastSuggestionByCrew[code] = suggestion;
+    renderBiomarkerSuggestion(output, suggestion);
   } catch (error) {
-    output.textContent = error.message || "เกิดข้อผิดพลาดขณะติดต่อ AI";
+    output.textContent = error.message || "เกิดข้อผิดพลาดขณะสรุปข้อมูล";
   } finally {
     button.disabled = false;
   }
@@ -209,9 +304,6 @@ function renderBiomarkerSuggestion(container, suggestion) {
     const clean = line.trim().replace(/^[•*#\-\s]+/, "").replace(/\*\*/g, "");
     if (!clean) continue;
     const title = headings.find((candidate) => clean.startsWith(`${candidate}:`) || clean.startsWith(`${candidate}：`));
-    // Food recommendations can mention a biomarker ("กลูโคส สูง: ...").
-    // Keep those lines inside the food section instead of reclassifying them
-    // as another biomarker finding.
     if (current?.title === "อาหารแนะนำ" && title !== "ติดตาม" && title !== "การติดตาม") {
       current.detail = [current.detail, clean].filter(Boolean).join("\n");
       continue;
@@ -305,7 +397,12 @@ function resetSimulation() {
 
 async function start() {
   try {
-    const health = await loadCSV("./10_CREW_HEALTH_TREND_C2.csv");
+    const [health, poolRes] = await Promise.all([
+      loadCSV("./10_CREW_HEALTH_TREND_C2.csv"),
+      fetch("./knowledge_pool.json"),
+    ]);
+    if (!poolRes.ok) throw new Error(`โหลด knowledge_pool.json ไม่สำเร็จ (รหัส ${poolRes.status})`);
+    knowledgePool = await poolRes.json();
     sourceRows = health;
     setupPeople();
     updateHeader();
@@ -318,7 +415,7 @@ async function start() {
   } catch (error) {
     const banner = $("error-banner");
     banner.hidden = false;
-    banner.textContent = `${error.message} · เปิดเซิร์ฟเวอร์ในเครื่องด้วยคำสั่ง: python nutrient_dashboard/server.py`;
+    banner.textContent = `${error.message} · ตรวจสอบว่าวางไฟล์ 10_CREW_HEALTH_TREND_C2.csv และ knowledge_pool.json ไว้ในโฟลเดอร์เดียวกับ index.html`;
     $("sim-time").textContent = "โหลดข้อมูลไม่ได้";
   }
 }
