@@ -305,7 +305,7 @@ function resetSimulation() {
 
 async function start() {
   try {
-    const health = await loadCSV("../before%20case/10_CREW_HEALTH_TREND_C2.csv");
+    const health = await loadCSV("./10_CREW_HEALTH_TREND_C2.csv");
     sourceRows = health;
     setupPeople();
     updateHeader();
